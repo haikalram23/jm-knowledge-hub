@@ -7,7 +7,7 @@
   const SB_KEY = String(ENV_CFG.supabaseKey || "");
   const AUTH_KEY = "jmhub.auth";
   const TAB_KEY = "jmhub.admin.tab";
-  const TABS = ["overview", "users", "points", "changes", "analytics", "data", "apps"];
+  const TABS = ["overview", "users", "announcements", "points", "changes", "analytics", "data", "apps"];
   const USERS_LIVE_MS = 5000;
   const DASHBOARD_POLL_MS = 15000;
   const POINTS_LIVE_MS = 10000;
@@ -56,6 +56,7 @@
   const state = {
     sess: null, profile: null,
     stats: null, dashboard: null, live: [], recent: [], users: [], hub: null, hubUpdated: null, flags: null,
+    announcements: [], annEditingId: "", annUpdated: null, annError: "",
     gameKey: "bingo_perkenalan", gameScores: [], gameUpdated: null, pointsFilter: "", pointsTarget: null,
     tab: "overview", loading: true
   };
@@ -266,7 +267,7 @@
   async function loadAll() {
     state.loading = true;
     try {
-      const [stats, dashboard, live, recent, users, flags, hubRes, gameScores] = await Promise.all([
+      const [stats, dashboard, live, recent, users, flags, hubRes, gameScores, annRes] = await Promise.all([
         rpc("get_hub_stats", {}).catch(() => null),
         rpc("admin_get_dashboard", {}).catch(() => null),
         rpc("get_hub_live_users", {}).catch(() => []),
@@ -274,7 +275,8 @@
         rpc("admin_list_users", {}).catch(() => []),
         rpc("get_app_flags", {}).catch(() => null),
         authFetch("/rest/v1/hub_state?id=eq.main&select=data,updated_at").catch(() => null),
-        rpc("admin_list_game_scores", { p_game_key: state.gameKey }).catch(() => [])
+        rpc("admin_list_game_scores", { p_game_key: state.gameKey }).catch(() => []),
+        authFetch("/rest/v1/announcements?select=*&order=pinned.desc,created_at.desc").catch(() => null)
       ]);
       state.stats = stats;
       state.dashboard = dashboard || null;
@@ -282,6 +284,14 @@
       state.recent = Array.isArray(recent) ? recent : [];
       state.users = Array.isArray(users) ? users : [];
       state.gameScores = Array.isArray(gameScores) ? gameScores : [];
+      if (annRes && annRes.ok) {
+        const rows = await annRes.json();
+        state.announcements = Array.isArray(rows) ? rows : [];
+        state.annUpdated = new Date();
+        state.annError = "";
+      } else if (annRes) {
+        state.annError = "Tabel pengumuman belum siap (jalankan migration/27_announcements.sql di Supabase).";
+      }
       usersSig = JSON.stringify(state.users);
       usersUpdated = new Date();
       dashboardSig = JSON.stringify(state.dashboard);
@@ -303,6 +313,7 @@
   function renderAll() {
     renderOverview();
     renderUsers();
+    renderAnnouncements();
     renderPoints();
     renderChanges();
     renderAnalytics();
@@ -317,7 +328,7 @@
     persistTab(tab);
     $$("#adminNav button").forEach((b) => b.classList.toggle("active", b.dataset.tab === tab));
     $$(".tab-panel").forEach((p) => { p.hidden = p.id !== "tab-" + tab; });
-    const titles = { overview: "Ringkasan", users: "Pengguna", points: "Poin Game", changes: "Modul berubah", analytics: "Analitik", data: "Data", apps: "Apps" };
+    const titles = { overview: "Ringkasan", users: "Pengguna", announcements: "Pengumuman", points: "Poin Game", changes: "Modul berubah", analytics: "Analitik", data: "Data", apps: "Apps" };
     $("#pageTitle").textContent = titles[tab] || "Admin";
     if (render) renderAll();
     if (tab === "overview") startOverviewLive(); else stopOverviewLive();
@@ -489,6 +500,7 @@
         <div class="actions">
           <button class="btn ghost sm" type="button" data-act="refresh">Refresh data</button>
           <button class="btn ghost sm" type="button" data-tab="users">Kelola pengguna</button>
+          <button class="btn ghost sm" type="button" data-tab="announcements">Pengumuman</button>
           <a class="btn ghost sm" href="index.html">Buka Knowledge Hub</a>
         </div>
       </div>
@@ -702,6 +714,203 @@
     if (!usersTimer) return;
     clearInterval(usersTimer);
     usersTimer = 0;
+  }
+
+  function toLocalDatetimeInput(iso) {
+    if (!iso) return "";
+    const d = new Date(iso);
+    if (!Number.isFinite(d.getTime())) return "";
+    const pad = (v) => String(v).padStart(2, "0");
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  }
+
+  function annLevelChip(level) {
+    if (level === "urgent") return '<span class="chip danger">Mendesak</span>';
+    if (level === "important") return '<span class="chip warn">Penting</span>';
+    return '<span class="chip info">Informasi</span>';
+  }
+
+  function annStatusChip(row) {
+    if (row.active === false) return '<span class="chip warn">Nonaktif</span>';
+    if (row.expires_at && Date.parse(row.expires_at) <= Date.now()) return '<span class="chip danger">Kedaluwarsa</span>';
+    return '<span class="chip ok">Tayang</span>';
+  }
+
+  function renderAnnouncements() {
+    const host = $("#tab-announcements");
+    if (!host) return;
+    const rows = state.announcements || [];
+    const editing = state.annEditingId ? rows.find((r) => r.id === state.annEditingId) || null : null;
+    const activeCount = rows.filter((r) => r.active !== false && (!r.expires_at || Date.parse(r.expires_at) > Date.now())).length;
+    const levelVal = editing ? editing.level : "info";
+    const expiresVal = editing ? toLocalDatetimeInput(editing.expires_at) : "";
+    const pinnedChecked = editing ? !!editing.pinned : false;
+    const activeChecked = editing ? editing.active !== false : true;
+
+    host.innerHTML = `
+      <div class="card">
+        <h2>${editing ? "Edit pengumuman" : "Buat pengumuman"}</h2>
+        ${state.annError ? `<p class="notice">${esc(state.annError)}</p>` : ""}
+        <form id="annForm">
+          <div class="ann-form-grid">
+            <div class="field">
+              <label for="annTitle">Judul pengumuman</label>
+              <input id="annTitle" type="text" maxlength="200" required placeholder="Contoh: Jadwal Townhall Angkatan 2026" value="${esc(editing ? editing.title : "")}">
+            </div>
+            <div class="field">
+              <label for="annLevel">Prioritas</label>
+              <select id="annLevel">
+                <option value="info" ${levelVal === "info" ? "selected" : ""}>Informasi</option>
+                <option value="important" ${levelVal === "important" ? "selected" : ""}>Penting</option>
+                <option value="urgent" ${levelVal === "urgent" ? "selected" : ""}>Mendesak</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="annExpires">Kedaluwarsa (opsional)</label>
+              <input id="annExpires" type="datetime-local" value="${esc(expiresVal)}">
+            </div>
+          </div>
+          <div class="field" style="margin-top:10px">
+            <label for="annBody">Isi pengumuman</label>
+            <textarea id="annBody" maxlength="4000" required placeholder="Tulis detail pengumuman untuk seluruh pengguna Knowledge Hub dan Jetro Hub...">${esc(editing ? editing.body : "")}</textarea>
+          </div>
+          <div class="ann-checks">
+            <label><input id="annPinned" type="checkbox" ${pinnedChecked ? "checked" : ""}> Sematkan di atas</label>
+            <label><input id="annActive" type="checkbox" ${activeChecked ? "checked" : ""}> Tayang sekarang di website</label>
+          </div>
+          <div class="actions" style="margin-top:12px">
+            <button class="btn primary" type="submit" id="annSubmit">${editing ? "Perbarui pengumuman" : "Terbitkan pengumuman"}</button>
+            ${editing ? '<button class="btn ghost" type="button" data-act="ann-cancel">Batal edit</button>' : ""}
+          </div>
+        </form>
+      </div>
+      <div class="card">
+        <div class="ann-head-row">
+          <h2>Daftar pengumuman <span class="chip ok">${n(activeCount)} tayang</span></h2>
+          <div class="actions">
+            <span class="small muted" style="align-self:center">${state.annUpdated ? "Diperbarui " + state.annUpdated.toLocaleTimeString("id-ID") : ""}</span>
+            <button class="btn ghost sm" type="button" data-act="ann-refresh">Refresh</button>
+          </div>
+        </div>
+        <div class="table-wrap" style="box-shadow:none">
+          <table>
+            <thead><tr><th>Pengumuman</th><th>Prioritas</th><th>Status</th><th>Penulis &amp; waktu</th><th>Aksi</th></tr></thead>
+            <tbody>
+              ${rows.length ? rows.map((row) => `<tr>
+                <td>
+                  <b>${esc(row.title)}</b>
+                  ${row.pinned ? ' <span class="chip info">Disematkan</span>' : ""}
+                  <p class="ann-body-preview">${esc(row.body)}</p>
+                  ${row.expires_at ? `<div class="small muted" style="margin-top:4px">Berakhir: ${fmt(row.expires_at)}</div>` : ""}
+                </td>
+                <td>${annLevelChip(row.level)}</td>
+                <td>${annStatusChip(row)}</td>
+                <td>
+                  <div>${esc(row.author_name || "-")}</div>
+                  <div class="small muted">${row.created_at ? fmt(row.created_at) : "-"}</div>
+                </td>
+                <td><div class="actions">
+                  <button class="btn sm ghost" type="button" data-act="ann-edit" data-id="${esc(row.id)}">Edit</button>
+                  <button class="btn sm ghost" type="button" data-act="ann-pin" data-id="${esc(row.id)}" data-pinned="${row.pinned ? "1" : "0"}">${row.pinned ? "Lepas" : "Sematkan"}</button>
+                  <button class="btn sm ghost" type="button" data-act="ann-toggle" data-id="${esc(row.id)}" data-active="${row.active !== false ? "1" : "0"}">${row.active !== false ? "Nonaktifkan" : "Tayangkan"}</button>
+                  <button class="btn sm danger" type="button" data-act="ann-delete" data-id="${esc(row.id)}" data-title="${esc(row.title)}">Hapus</button>
+                </div></td>
+              </tr>`).join("") : '<tr><td colspan="5" class="muted">Belum ada pengumuman. Gunakan formulir di atas untuk menerbitkan pengumuman pertama.</td></tr>'}
+            </tbody>
+          </table>
+        </div>
+        <p class="small muted" style="margin:10px 0 0">Hanya owner dan admin yang dapat membuat, mengubah, atau menghapus pengumuman. Pengumuman yang tayang otomatis muncul di Knowledge Hub dan Jetro Hub.</p>
+      </div>`;
+  }
+
+  async function loadAnnouncements(showNotice) {
+    try {
+      const r = await authFetch("/rest/v1/announcements?select=*&order=pinned.desc,created_at.desc");
+      if (!r.ok) throw new Error((await r.text()) || ("HTTP " + r.status));
+      const rows = await r.json();
+      state.announcements = Array.isArray(rows) ? rows : [];
+      state.annUpdated = new Date();
+      state.annError = "";
+      renderAnnouncements();
+      if (showNotice) notice("Daftar pengumuman diperbarui.", "ok");
+    } catch (e) {
+      state.annError = "Gagal memuat pengumuman: " + e.message;
+      renderAnnouncements();
+      if (showNotice) notice(state.annError, "danger");
+    }
+  }
+
+  async function saveAnnouncement() {
+    const title = $("#annTitle")?.value.trim() || "";
+    const body = $("#annBody")?.value.trim() || "";
+    const level = $("#annLevel")?.value || "info";
+    const expiresRaw = $("#annExpires")?.value || "";
+    const pinned = !!$("#annPinned")?.checked;
+    const active = !!$("#annActive")?.checked;
+    if (!title) { notice("Judul pengumuman wajib diisi.", "danger"); return; }
+    if (!body) { notice("Isi pengumuman wajib diisi.", "danger"); return; }
+
+    let expires_at = null;
+    if (expiresRaw) {
+      const d = new Date(expiresRaw);
+      if (!Number.isFinite(d.getTime())) { notice("Tanggal kedaluwarsa tidak valid.", "danger"); return; }
+      expires_at = d.toISOString();
+    }
+
+    const author_name = state.profile?.display_name || state.profile?.nickname || state.profile?.email || "Admin";
+    const payload = { title, body, level, pinned, active, expires_at, author_name };
+    const btn = $("#annSubmit");
+    if (btn) { btn.disabled = true; btn.textContent = "Menyimpan…"; }
+    try {
+      const editingId = state.annEditingId;
+      const path = editingId
+        ? "/rest/v1/announcements?id=eq." + encodeURIComponent(editingId)
+        : "/rest/v1/announcements";
+      const r = await authFetch(path, {
+        method: editingId ? "PATCH" : "POST",
+        headers: { Prefer: "return=representation" },
+        body: JSON.stringify(payload),
+      });
+      if (!r.ok) throw new Error((await r.text()) || ("HTTP " + r.status));
+      state.annEditingId = "";
+      await loadAnnouncements(false);
+      notice(editingId ? "Pengumuman diperbarui." : "Pengumuman diterbitkan.", "ok");
+    } catch (e) {
+      notice("Gagal menyimpan pengumuman: " + e.message, "danger");
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = state.annEditingId ? "Perbarui pengumuman" : "Terbitkan pengumuman";
+      }
+    }
+  }
+
+  async function patchAnnouncement(id, changes, okMsg) {
+    try {
+      const r = await authFetch("/rest/v1/announcements?id=eq." + encodeURIComponent(id), {
+        method: "PATCH",
+        headers: { Prefer: "return=representation" },
+        body: JSON.stringify(changes),
+      });
+      if (!r.ok) throw new Error((await r.text()) || ("HTTP " + r.status));
+      await loadAnnouncements(false);
+      notice(okMsg, "ok");
+    } catch (e) {
+      notice("Gagal memperbarui pengumuman: " + e.message, "danger");
+    }
+  }
+
+  async function deleteAnnouncement(id, title) {
+    if (!globalThis.confirm(`Hapus pengumuman "${title || ""}"?`)) return;
+    try {
+      const r = await authFetch("/rest/v1/announcements?id=eq." + encodeURIComponent(id), { method: "DELETE" });
+      if (!r.ok) throw new Error((await r.text()) || ("HTTP " + r.status));
+      if (state.annEditingId === id) state.annEditingId = "";
+      await loadAnnouncements(false);
+      notice("Pengumuman dihapus.", "ok");
+    } catch (e) {
+      notice("Gagal menghapus pengumuman: " + e.message, "danger");
+    }
   }
 
   function gameLabel(key) {
@@ -1026,6 +1235,27 @@
     if (a === "points-reset") { resetGamePoints(b.dataset.uid, b.dataset.name); return; }
     if (a === "points-reset-all") { resetAllGamePoints(); return; }
     if (a === "points-refresh") { loadGameScores(true); return; }
+    if (a === "ann-refresh") { loadAnnouncements(true); return; }
+    if (a === "ann-edit") { state.annEditingId = b.dataset.id || ""; renderAnnouncements(); $("#annTitle")?.focus(); return; }
+    if (a === "ann-cancel") { state.annEditingId = ""; renderAnnouncements(); return; }
+    if (a === "ann-pin") {
+      const pinned = b.dataset.pinned !== "1";
+      patchAnnouncement(b.dataset.id, { pinned }, pinned ? "Pengumuman disematkan." : "Sematan dilepas.");
+      return;
+    }
+    if (a === "ann-toggle") {
+      const active = b.dataset.active !== "1";
+      patchAnnouncement(b.dataset.id, { active }, active ? "Pengumuman ditayangkan." : "Pengumuman dinonaktifkan.");
+      return;
+    }
+    if (a === "ann-delete") { deleteAnnouncement(b.dataset.id, b.dataset.title); return; }
+  });
+
+  document.addEventListener("submit", (e) => {
+    if (e.target && e.target.id === "annForm") {
+      e.preventDefault();
+      saveAnnouncement();
+    }
   });
 
   document.addEventListener("change", (e) => {

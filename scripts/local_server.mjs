@@ -886,6 +886,133 @@ export function createLocalServer(options = {}) {
       }
     }
 
+    if (subPath === "/announcements") {
+      if (!isApprovedMember(user)) {
+        return sendError(res, 403, "Akses pengumuman ditolak (RLS simulation): akun belum disetujui.");
+      }
+      if (!Array.isArray(db.announcements)) db.announcements = [];
+      const idFilter = urlObj.searchParams.get("id") || "";
+      const id = idFilter.startsWith("eq.") ? idFilter.slice(3) : "";
+      const activeFilter = urlObj.searchParams.get("active") || "";
+      const nowMs = Date.now();
+      const isVisibleToMember = (row) =>
+        row.active !== false && (!row.expires_at || Date.parse(row.expires_at) > nowMs);
+
+      if (req.method === "GET") {
+        const rows = [...db.announcements]
+          .filter((row) => !id || row.id === id)
+          .filter((row) => {
+            if (!isAdmin(user)) return isVisibleToMember(row);
+            if (activeFilter === "eq.true") return row.active !== false;
+            if (activeFilter === "eq.false") return row.active === false;
+            return true;
+          })
+          .sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned)
+            || String(b.created_at || "").localeCompare(String(a.created_at || "")));
+        return sendJson(res, 200, rows);
+      }
+
+      if (!isAdmin(user)) {
+        return sendError(res, 403, "Hanya owner atau admin yang dapat mengelola pengumuman (RLS simulation).");
+      }
+
+      const VALID_LEVELS = new Set(["info", "important", "urgent"]);
+      if (req.method === "POST") {
+        const body = await readJsonBody(req);
+        const rows = Array.isArray(body) ? body : [body];
+        const created = [];
+        for (const row of rows) {
+          const title = String(row.title || "").trim();
+          const content = String(row.body || "").trim();
+          const level = String(row.level || "info").trim();
+          if (!title || title.length > 200) {
+            return sendError(res, 400, "Judul pengumuman wajib diisi (1–200 karakter).");
+          }
+          if (!content || content.length > 4000) {
+            return sendError(res, 400, "Isi pengumuman wajib diisi (1–4000 karakter).");
+          }
+          if (!VALID_LEVELS.has(level)) {
+            return sendError(res, 400, "Level pengumuman tidak valid.");
+          }
+          let expiresAt = null;
+          if (row.expires_at) {
+            const parsed = Date.parse(String(row.expires_at));
+            if (!Number.isFinite(parsed)) return sendError(res, 400, "Format tanggal kedaluwarsa tidak valid.");
+            expiresAt = new Date(parsed).toISOString();
+          }
+          const author = String(row.author_name || "").trim()
+            || user.display_name || user.nickname || user.email || "Admin";
+          const ts = new Date().toISOString();
+          const rec = {
+            id: crypto.randomUUID(),
+            title,
+            body: content,
+            level,
+            pinned: !!row.pinned,
+            active: row.active !== false,
+            expires_at: expiresAt,
+            author_name: author,
+            created_by: user.id,
+            updated_by: user.id,
+            created_at: ts,
+            updated_at: ts,
+          };
+          db.announcements.unshift(rec);
+          created.push(rec);
+        }
+        store.save();
+        return sendJson(res, 201, created);
+      }
+
+      if (req.method === "PATCH") {
+        if (!id) return sendError(res, 400, "Filter id wajib untuk PATCH pengumuman.");
+        const row = db.announcements.find((x) => x.id === id);
+        if (!row) return sendError(res, 404, "Pengumuman tidak ditemukan.");
+        const body = await readJsonBody(req);
+        if (body.title !== undefined) {
+          const title = String(body.title || "").trim();
+          if (!title || title.length > 200) return sendError(res, 400, "Judul pengumuman wajib diisi (1–200 karakter).");
+          row.title = title;
+        }
+        if (body.body !== undefined) {
+          const content = String(body.body || "").trim();
+          if (!content || content.length > 4000) return sendError(res, 400, "Isi pengumuman wajib diisi (1–4000 karakter).");
+          row.body = content;
+        }
+        if (body.level !== undefined) {
+          const level = String(body.level || "").trim();
+          if (!VALID_LEVELS.has(level)) return sendError(res, 400, "Level pengumuman tidak valid.");
+          row.level = level;
+        }
+        if (body.pinned !== undefined) row.pinned = !!body.pinned;
+        if (body.active !== undefined) row.active = !!body.active;
+        if (body.expires_at !== undefined) {
+          if (!body.expires_at) {
+            row.expires_at = null;
+          } else {
+            const parsed = Date.parse(String(body.expires_at));
+            if (!Number.isFinite(parsed)) return sendError(res, 400, "Format tanggal kedaluwarsa tidak valid.");
+            row.expires_at = new Date(parsed).toISOString();
+          }
+        }
+        row.updated_by = user.id;
+        row.updated_at = new Date().toISOString();
+        store.save();
+        return sendJson(res, 200, [row]);
+      }
+
+      if (req.method === "DELETE") {
+        if (!id) return sendError(res, 400, "Filter id wajib untuk DELETE pengumuman.");
+        const before = db.announcements.length;
+        db.announcements = db.announcements.filter((x) => x.id !== id);
+        if (db.announcements.length === before) return sendError(res, 404, "Pengumuman tidak ditemukan.");
+        store.save();
+        return sendJson(res, 200, []);
+      }
+
+      return sendError(res, 405, "Method not allowed");
+    }
+
     if (subPath === "/agenda_events") {
       if (!isApprovedMember(user)) {
         return sendError(res, 403, "Akses agenda ditolak (RLS simulation): akun belum disetujui.");

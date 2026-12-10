@@ -274,6 +274,68 @@ try {
     }, viewerTok)).status, 403);
   });
 
+  await test("admin and owner can manage announcements while viewer/maintainer are read-only and pending is blocked", async () => {
+    const pendingTok = await login(base, "pending@local.test");
+    const viewerTok = await login(base, "viewer@local.test");
+    const maintainerTok = await login(base, "maintainer@local.test");
+    const adminTok = await login(base, "admin@local.test");
+    const ownerTok = await login(base, "owner@local.test");
+
+    assert.equal((await api(base, "/rest/v1/announcements?select=*", {}, pendingTok)).status, 403);
+
+    const viewerRead = await api(base, "/rest/v1/announcements?select=*", {}, viewerTok);
+    assert.equal(viewerRead.status, 200);
+    assert.ok(viewerRead.json.length >= 1, "seeded announcement should be visible to approved viewer");
+
+    assert.equal((await api(base, "/rest/v1/announcements", {
+      method: "POST",
+      body: JSON.stringify({ title: "Blocked", body: "Viewer cannot post" }),
+    }, viewerTok)).status, 403);
+
+    assert.equal((await api(base, "/rest/v1/announcements", {
+      method: "POST",
+      body: JSON.stringify({ title: "Blocked", body: "Maintainer cannot post" }),
+    }, maintainerTok)).status, 403);
+
+    assert.equal((await api(base, "/rest/v1/announcements", {
+      method: "POST",
+      body: JSON.stringify({ title: "Invalid level", body: "Test", level: "unknown" }),
+    }, adminTok)).status, 400);
+
+    const created = await api(base, "/rest/v1/announcements", {
+      method: "POST",
+      body: JSON.stringify({
+        title: "Jadwal Townhall",
+        body: "Hadir pukul 09.00 WIB.",
+        level: "important",
+        pinned: true,
+        active: true,
+      }),
+    }, adminTok);
+    assert.equal(created.status, 201);
+    const annId = created.json[0].id;
+    assert.ok(annId);
+
+    const viewerAfter = await api(base, "/rest/v1/announcements?select=*", {}, viewerTok);
+    assert.ok(viewerAfter.json.some((row) => row.id === annId), "viewer should see active announcement");
+
+    const hiddenByOwner = await api(base, "/rest/v1/announcements?id=eq." + annId, {
+      method: "PATCH",
+      body: JSON.stringify({ active: false, level: "urgent" }),
+    }, ownerTok);
+    assert.equal(hiddenByOwner.status, 200);
+    assert.equal(hiddenByOwner.json[0].active, false);
+
+    const viewerHidden = await api(base, "/rest/v1/announcements?select=*", {}, viewerTok);
+    assert.ok(!viewerHidden.json.some((row) => row.id === annId), "viewer must not see inactive announcement");
+
+    const adminSeesDraft = await api(base, "/rest/v1/announcements?select=*", {}, adminTok);
+    assert.ok(adminSeesDraft.json.some((row) => row.id === annId), "admin can still see inactive announcement");
+
+    const del = await api(base, "/rest/v1/announcements?id=eq." + annId, { method: "DELETE" }, ownerTok);
+    assert.equal(del.status, 200);
+  });
+
   await test("app.js runtime safeguards block cross-environment URLs and external calls in local mode", async () => {
     const el = () => ({
       innerHTML: "", textContent: "", value: "", dataset: {}, style: {},

@@ -111,6 +111,34 @@ button{font-family:inherit}
 .cohort-add[hidden]{display:none}
 .icon-btn{width:36px;height:36px;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--text);cursor:pointer;font-size:15px;display:grid;place-items:center}
 .icon-btn:hover{border-color:var(--line-2);background:var(--panel-2)}
+.jh-ann-btn{position:relative}
+.jh-ann-dot{position:absolute;top:5px;right:5px;min-width:15px;height:15px;padding:0 4px;border-radius:999px;background:#b42318;color:#fff;font-size:9px;font-weight:800;line-height:15px;text-align:center}
+.jh-ann-dot[hidden]{display:none}
+.jh-ann-board{margin:0 0 18px;display:flex;flex-direction:column;gap:9px}
+.jh-ann-board[hidden]{display:none}
+.jh-ann-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.jh-ann-head h2{margin:0;font-size:15.5px;color:var(--navy);display:flex;align-items:center;gap:7px}
+.jh-ann-head-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.jh-ann-link{border:1px solid var(--line);background:var(--panel);color:var(--navy);border-radius:9px;padding:5px 10px;font-size:11.5px;font-weight:700;cursor:pointer}
+.jh-ann-link:hover{border-color:var(--line-2);background:var(--panel-2)}
+.jh-ann-list{display:flex;flex-direction:column;gap:9px}
+.jh-ann-card{background:var(--panel);border:1px solid var(--line);border-left:4px solid var(--navy);border-radius:13px;padding:12px 15px;box-shadow:0 1px 2px rgba(16,24,40,.04);display:flex;flex-direction:column;gap:5px}
+.jh-ann-card.is-important{border-left-color:#9a6400;background:#fffaf0}
+.jh-ann-card.is-urgent{border-left-color:#b42318;background:#fff6f5}
+.jh-ann-card-top{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.jh-ann-badges{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.jh-ann-chip{display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;font-size:10px;font-weight:800;background:var(--panel-2);color:var(--navy)}
+.jh-ann-chip.warn{background:var(--warn-soft);color:var(--warn)}
+.jh-ann-chip.danger{background:#fdeceb;color:#b42318}
+.jh-ann-chip.ok{background:var(--ok-soft);color:var(--ok)}
+.jh-ann-meta{font-size:11px;color:var(--muted)}
+.jh-ann-title{margin:0;font-size:14.5px;color:var(--navy);font-weight:700}
+.jh-ann-body{margin:0;font-size:13px;color:var(--text);line-height:1.55;white-space:pre-line;overflow-wrap:anywhere}
+.jh-ann-dialog{border:0;border-radius:18px;padding:0;width:min(640px,94vw);max-height:86vh;box-shadow:0 30px 90px rgba(0,0,0,.35)}
+.jh-ann-dialog::backdrop{background:rgba(8,29,64,.55);backdrop-filter:blur(4px)}
+.jh-ann-dialog-inner{display:flex;flex-direction:column;gap:12px;padding:20px;background:var(--panel);max-height:86vh;overflow:auto}
+.jh-ann-dialog-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
+.jh-ann-dialog-head h2{margin:2px 0 0;font-size:19px;color:var(--navy)}
 .user{display:flex;align-items:center;gap:9px;padding-left:10px;border-left:1px solid var(--line)}
 .avatar{width:36px;height:36px;border-radius:11px;display:grid;place-items:center;background:var(--navy);color:#fff;font-size:11px;font-weight:800;letter-spacing:.4px}
 .user-copy{line-height:1.2}
@@ -483,7 +511,7 @@ body.jh-locked .app{filter:blur(10px);pointer-events:none;user-select:none}
               <button type="button" class="cohort-add" id="cohortAddBtn" hidden>+ Angkatan baru</button>
             </div>
           </div>
-          <button class="icon-btn" type="button" data-soon="Notifikasi" aria-label="Notifikasi">🔔</button>
+          <button class="icon-btn jh-ann-btn" type="button" id="jhAnnBell" title="Pengumuman" aria-label="Pengumuman">🔔<span class="jh-ann-dot" id="jhAnnDot" hidden></span></button>
           <button class="icon-btn" type="button" id="jhLogoutTop" title="Keluar" aria-label="Keluar">⎋</button>
           <div class="user">
             <span class="avatar" id="jhAvatar">JH</span>
@@ -531,6 +559,7 @@ body.jh-locked .app{filter:blur(10px);pointer-events:none;user-select:none}
     <div class="page-bridge" aria-hidden="true"></div>
 
     <main class="content">
+      <section class="jh-ann-board" id="jhAnnBoard" hidden aria-label="Pengumuman"></section>
       <section class="batch-section" aria-labelledby="cohortTitle">
         <div class="section-head">
           <div><div class="eyebrow">Angkatan terverifikasi</div><h2 id="cohortTitle">Angkatan 2026 — Batch 2</h2></div>
@@ -750,6 +779,19 @@ body.jh-locked .app{filter:blur(10px);pointer-events:none;user-select:none}
   </div>
 </div>
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+<dialog class="jh-ann-dialog" id="jhAnnDialog" aria-labelledby="jhAnnDialogTitle">
+  <div class="jh-ann-dialog-inner">
+    <div class="jh-ann-dialog-head">
+      <div><div class="eyebrow">Informasi Resmi</div><h2 id="jhAnnDialogTitle">Pengumuman</h2></div>
+      <div class="jh-ann-head-actions">
+        <a class="jh-ann-link" id="jhAnnManageLink" href="admin.html#announcements" hidden>Kelola di Admin</a>
+        <button type="button" class="cohort-menu-close" id="jhAnnDialogClose" aria-label="Tutup">×</button>
+      </div>
+    </div>
+    <div class="jh-ann-list" id="jhAnnDialogList"></div>
+  </div>
+</dialog>
 
 <section class="dh" id="divisionHall" role="dialog" aria-modal="true" aria-labelledby="dhTitle" hidden>
   <canvas class="dh-canvas" id="dhCanvas" tabindex="0" aria-label="Galeri foto anggota. Panah kiri dan kanan untuk berjalan, Enter untuk melihat lebih dekat atau membuka profil."></canvas>
@@ -1351,6 +1393,85 @@ body.jh-locked .app{filter:blur(10px);pointer-events:none;user-select:none}
   }
   document.addEventListener("jh:unlocked",openHallFromHash);
   window.addEventListener("hashchange",openHallFromHash);
+
+  const escAnn=v=>String(v==null?"":v).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+  const fmtAnnDate=iso=>{try{return new Date(iso).toLocaleString("id-ID",{day:"2-digit",month:"short",year:"numeric",hour:"2-digit",minute:"2-digit"})}catch(e){return ""}};
+  let jhAnnouncements=[],jhAnnSig="",jhAnnTimer=0;
+  function jhAnnCard(a){
+    const cls=a.level==="urgent"?"is-urgent":a.level==="important"?"is-important":"";
+    const chip=a.level==="urgent"?'<span class="jh-ann-chip danger">Mendesak</span>':a.level==="important"?'<span class="jh-ann-chip warn">Penting</span>':'<span class="jh-ann-chip">Informasi</span>';
+    const meta=[a.author_name||"",a.created_at?fmtAnnDate(a.created_at):""].filter(Boolean).map(escAnn).join(" · ");
+    return `<article class="jh-ann-card ${cls}">
+      <div class="jh-ann-card-top">
+        <div class="jh-ann-badges">${chip}${a.pinned?'<span class="jh-ann-chip ok">Disematkan</span>':""}</div>
+        ${meta?`<span class="jh-ann-meta">${meta}</span>`:""}
+      </div>
+      <h3 class="jh-ann-title">${escAnn(a.title)}</h3>
+      <p class="jh-ann-body">${escAnn(a.body)}</p>
+      ${a.expires_at?`<span class="jh-ann-meta">Berlaku hingga ${escAnn(fmtAnnDate(a.expires_at))}</span>`:""}
+    </article>`;
+  }
+  function renderJhAnnouncements(){
+    const now=Date.now();
+    const active=(jhAnnouncements||[])
+      .filter(a=>a&&a.active!==false&&(!a.expires_at||Date.parse(a.expires_at)>now))
+      .sort((a,b)=>Number(!!b.pinned)-Number(!!a.pinned)||String(b.created_at||"").localeCompare(String(a.created_at||"")));
+    const dot=$("#jhAnnDot");
+    if(dot){dot.textContent=String(active.length);dot.hidden=active.length===0}
+    const sess=readAuth();
+    const isAdm=!!(sess&&["owner","admin"].includes(sess.role));
+    const manage=$("#jhAnnManageLink");if(manage)manage.hidden=!isAdm;
+    const board=$("#jhAnnBoard");
+    if(board){
+      if(!active.length){board.hidden=true;board.innerHTML=""}
+      else{
+        board.hidden=false;
+        const shown=active.slice(0,2);
+        board.innerHTML=`<div class="jh-ann-head">
+          <h2>📢 Pengumuman <span class="jh-ann-chip ok">${active.length}</span></h2>
+          <div class="jh-ann-head-actions">
+            ${active.length>shown.length?`<button type="button" class="jh-ann-link" id="jhAnnOpenAll">Lihat semua (${active.length})</button>`:""}
+            ${isAdm?'<a class="jh-ann-link" href="admin.html#announcements">Kelola pengumuman</a>':""}
+          </div>
+        </div>
+        <div class="jh-ann-list">${shown.map(jhAnnCard).join("")}</div>`;
+      }
+    }
+    const dlgList=$("#jhAnnDialogList");
+    if(dlgList){
+      dlgList.innerHTML=active.length?active.map(jhAnnCard).join(""):'<p class="jh-ann-meta">Belum ada pengumuman aktif saat ini.</p>';
+    }
+  }
+  async function loadJhAnnouncements(){
+    if(!document.body.classList.contains("jh-ready"))return;
+    try{
+      const r=await memberApi("/rest/v1/announcements?select=id,title,body,level,pinned,active,expires_at,author_name,created_at,updated_at&active=eq.true&order=pinned.desc,created_at.desc");
+      if(!r.ok)return;
+      const rows=await r.json();
+      const list=Array.isArray(rows)?rows:[];
+      const sig=JSON.stringify(list);
+      if(sig!==jhAnnSig){jhAnnSig=sig;jhAnnouncements=list;renderJhAnnouncements()}
+    }catch(e){}
+  }
+  function openJhAnnDialog(){
+    renderJhAnnouncements();
+    const d=$("#jhAnnDialog");if(!d)return;
+    if(typeof d.showModal==="function")d.showModal();
+    else d.setAttribute("open","");
+  }
+  function closeJhAnnDialog(){
+    const d=$("#jhAnnDialog");if(!d)return;
+    if(typeof d.close==="function")d.close();
+    else d.removeAttribute("open");
+  }
+  $("#jhAnnBell")?.addEventListener("click",openJhAnnDialog);
+  $("#jhAnnDialogClose")?.addEventListener("click",closeJhAnnDialog);
+  document.addEventListener("click",e=>{if(e.target?.id==="jhAnnOpenAll")openJhAnnDialog()});
+  document.addEventListener("jh:unlocked",()=>{
+    loadJhAnnouncements();
+    clearInterval(jhAnnTimer);
+    jhAnnTimer=setInterval(()=>{if(document.visibilityState==="visible")loadJhAnnouncements()},15000);
+  });
 
   bootAuth();
 })();

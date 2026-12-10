@@ -32,6 +32,8 @@ jobs:
         run: node tests/angkatan-check.js
       - name: Check organization map
         run: node tests/org-map-check.mjs
+      - name: Check announcements
+        run: node tests/announcements-check.mjs
       - name: Verify build output
         run: |
           test -f index.html

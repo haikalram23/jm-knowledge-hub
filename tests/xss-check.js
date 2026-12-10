@@ -108,6 +108,19 @@ state.data.sources={length:bad("sourcelen")};
 state.data.glossary={length:bad("termlen")};
 ["#/dashboard","#/visuals"].forEach(app.visit);
 
+// Pengumuman dari admin/owner: title, body, dan author_name harus masuk sebagai teks.
+app.hub.state.announcements=[{
+  id:"ann-xss",
+  title:bad("anntitle"),
+  body:bad("annbody"),
+  level:"urgent",
+  pinned:true,
+  active:true,
+  author_name:bad("annauthor"),
+  created_at:"2026-12-10T10:00:00Z"
+}];
+["#/dashboard","#/announcements"].forEach(app.visit);
+
 const all=app.html.join("\n");
 const found=re=>new Set([...all.matchAll(re)].map(m=>m[1]));
 const leaked=[...found(/<x-([a-z]+)/g)];
@@ -115,7 +128,8 @@ const asText=found(/&lt;x-([a-z]+)/g);
 const missing=["sid","tid","cid","pid","node","day","number","title","cat","speaker","version","built","def","file","icon",
   "csid","charttext","unit","note","label","value","series","center","group","xlabel","ylabel","marker","xaxis","yaxis","step","imglabel","caption","src",
   "cstitle","cssub","heading","th","td","li","cstext",
-  "qid","qsession","qtext","qoption","qref","qcorrect","qexplain","qerror","rowid","distractor","rowquestion","rowanswer","rowexplain","rowref"].filter(n=>!asText.has(n));
+  "qid","qsession","qtext","qoption","qref","qcorrect","qexplain","qerror","rowid","distractor","rowquestion","rowanswer","rowexplain","rowref",
+  "anntitle","annbody","annauthor"].filter(n=>!asText.has(n));
 if(leaked.length||missing.length){
   console.error("GAGAL\n  masuk sebagai markup:",leaked.join(", ")||"-","\n  tidak ikut dirender:",missing.join(", ")||"-");
   process.exit(1);

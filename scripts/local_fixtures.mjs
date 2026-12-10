@@ -515,6 +515,23 @@ export function createInitialDb() {
     },
   };
 
+  const announcements = [
+    {
+      id: "ann-local-1",
+      title: "Selamat datang di Lingkungan Simulasi Lokal",
+      body: "Pengumuman ini berasal dari fixture lokal (.local-db.json). Admin dan Owner dapat menambah, menyematkan, atau menonaktifkan pengumuman melalui Admin Module.",
+      level: "info",
+      pinned: true,
+      active: true,
+      expires_at: null,
+      author_name: "Rafi Owner (Local)",
+      created_by: users[0].id,
+      updated_by: users[0].id,
+      created_at: hourAgo,
+      updated_at: hourAgo,
+    },
+  ];
+
   return {
     users,
     hub_state: {
@@ -524,6 +541,7 @@ export function createInitialDb() {
     },
     devices: [],
     flags,
+    announcements,
     agenda_events: [],
     bingo_scores: {},
     game_scores: { bingo_perkenalan: {} },

@@ -761,3 +761,19 @@ body:not(.locked) .lock-screen{display:none}
 @page{size:A4 landscape;margin:0}
 
 .certificate-view #toast{display:none!important}
+
+/* Announcements */
+.ann-strip{margin:0 0 22px;display:flex;flex-direction:column;gap:10px}
+.ann-strip-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.ann-strip-head h2{margin:0;font-size:17px;display:flex;align-items:center;gap:8px}
+.ann-strip-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.ann-list{display:flex;flex-direction:column;gap:10px}
+.ann-card{background:var(--panel);border:1px solid var(--line);border-left:4px solid var(--navy);border-radius:var(--radius);padding:14px 16px;box-shadow:var(--shadow);display:flex;flex-direction:column;gap:6px}
+.ann-card.is-important{border-left-color:var(--warn);background:color-mix(in srgb,var(--warn-soft) 45%,var(--panel))}
+.ann-card.is-urgent{border-left-color:var(--danger);background:color-mix(in srgb,var(--danger) 7%,var(--panel))}
+.ann-card-top{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.ann-card-badges{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.ann-card-title{margin:0;font-size:15.5px;color:var(--text);font-weight:700;line-height:1.35}
+.ann-card-body{margin:0;font-size:13.5px;color:var(--text);line-height:1.58;white-space:pre-line;overflow-wrap:anywhere}
+.ann-card-meta{font-size:11.5px;color:var(--muted);display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.chip.danger{background:color-mix(in srgb,var(--danger) 14%,transparent);color:var(--danger);border-color:transparent}

@@ -62,6 +62,10 @@ const state={
   users:null,
   userLoading:false,
   flags:null,
+  announcements:[],
+  annSig:"",
+  annLoading:false,
+  annLoaded:false,
   appChosen:false,
   relock:false,
   recovery:false,
@@ -508,6 +512,7 @@ function route(){
   else if(p[0]==="verify")view="verify";
   else if(p[0]==="data")view="data";
   else if(p[0]==="users")view="users";
+  else if(p[0]==="announcements")view="announcements";
   render(view,p,r.q);
 }
 function setSidebar(open){$("#sidebar").classList.toggle("open",open);$("#menuBtn").setAttribute("aria-expanded",String(open))}
@@ -555,6 +560,7 @@ function render(view,parts,q){
   else if(view==="verify")c.innerHTML=viewVerify(parts[1]||"");
   else if(view==="data")c.innerHTML=viewData();
   else if(view==="users"){c.innerHTML=viewUsers();if(!state.users&&!state.userLoading)loadUsers();}
+  else if(view==="announcements"){c.innerHTML=viewAnnouncements();if(!state.annLoaded&&!state.annLoading)loadAnnouncements(true);}
   openIds.forEach(id=>{const d=document.getElementById(id);if(d)d.open=true});
   if(view==="certificate")drawCertificateQr();
   if(view==="certificate"){
@@ -1197,6 +1203,95 @@ async function loadQuizRecords(jetNumber,password){
   if(parseRoute().parts.join("/")==="quiz/records")route();
 }
 
+/* ---------- announcements ---------- */
+function activeAnnouncements(){
+  const now=Date.now();
+  return (Array.isArray(state.announcements)?state.announcements:[])
+    .filter(a=>a&&a.active!==false&&(!a.expires_at||Date.parse(a.expires_at)>now))
+    .sort((a,b)=>Number(!!b.pinned)-Number(!!a.pinned)||String(b.created_at||"").localeCompare(String(a.created_at||"")));
+}
+function updateAnnouncementNav(){
+  const el=$('#nav button[data-nav="announcements"] .count');
+  if(!el)return;
+  const count=activeAnnouncements().length;
+  el.textContent=count;
+  el.hidden=count===0;
+}
+function annLevelMeta(level){
+  if(level==="urgent")return{cls:"is-urgent",chip:'<span class="chip danger">Mendesak</span>'};
+  if(level==="important")return{cls:"is-important",chip:'<span class="chip warn">Penting</span>'};
+  return{cls:"",chip:'<span class="chip cat">Informasi</span>'};
+}
+function announcementCard(a){
+  const meta=annLevelMeta(a.level);
+  const dt=a.created_at?(fmtDate(a.created_at)+(fmtTime(a.created_at)?" · "+fmtTime(a.created_at):"")):"";
+  return `<article class="ann-card ${meta.cls}">
+    <div class="ann-card-top">
+      <div class="ann-card-badges">
+        ${meta.chip}
+        ${a.pinned?'<span class="chip ok">Disematkan</span>':""}
+      </div>
+      <div class="ann-card-meta">${a.author_name?`<span>${esc(a.author_name)}</span>`:""}${dt?`<span>· ${esc(dt)}</span>`:""}</div>
+    </div>
+    <h3 class="ann-card-title">${esc(a.title)}</h3>
+    <p class="ann-card-body">${esc(a.body)}</p>
+    ${a.expires_at?`<div class="ann-card-meta">Berlaku hingga ${esc(fmtDate(a.expires_at))}${fmtTime(a.expires_at)?" · "+esc(fmtTime(a.expires_at)):""}</div>`:""}
+  </article>`;
+}
+function announcementsSectionHTML(limit){
+  const items=activeAnnouncements();
+  if(!items.length)return "";
+  const shown=limit?items.slice(0,limit):items;
+  return `<section class="ann-strip" aria-label="Pengumuman terbaru">
+    <div class="ann-strip-head">
+      <h2>📢 Pengumuman <span class="chip ok">${items.length}</span></h2>
+      <div class="ann-strip-actions">
+        ${items.length>shown.length?`<a class="btn ghost sm" href="#/announcements">Lihat semua (${items.length})</a>`:""}
+        ${isAdmin()?`<a class="btn ghost sm" href="admin.html#announcements">Kelola pengumuman</a>`:""}
+      </div>
+    </div>
+    <div class="ann-list">${shown.map(announcementCard).join("")}</div>
+  </section>`;
+}
+function viewAnnouncements(){
+  const items=activeAnnouncements();
+  return `<div class="page-head">
+    <div><div class="eyebrow">Informasi Resmi</div><h1>Pengumuman</h1></div>
+    <div class="actions">
+      <button class="btn ghost sm" type="button" data-act="ann-refresh">Refresh</button>
+      ${isAdmin()?`<a class="btn primary sm" href="admin.html#announcements">+ Kelola di Admin</a>`:""}
+    </div>
+  </div>
+  ${items.length?`<div class="ann-list">${items.map(announcementCard).join("")}</div>`:emptyView("Belum ada pengumuman aktif","Pengumuman yang diterbitkan admin atau owner akan muncul di sini.","#/dashboard")}`;
+}
+async function loadAnnouncements(silent){
+  if(state.annLoading||lockedSession()||!hubOK()||!appAllowed("knowledge_hub"))return;
+  if(!sbBase()||!state.remote.cfg.key)return;
+  state.annLoading=true;
+  try{
+    const r=await fetch(sbBase()+"/rest/v1/announcements?select=id,title,body,level,pinned,active,expires_at,author_name,created_at,updated_at&active=eq.true&order=pinned.desc,created_at.desc",{headers:sbHeaders(true)});
+    if(!r.ok)throw new Error("HTTP "+r.status);
+    const rows=await r.json();
+    const list=Array.isArray(rows)?rows:[];
+    const sig=JSON.stringify(list);
+    state.annLoaded=true;
+    if(sig!==state.annSig){
+      state.annSig=sig;
+      state.announcements=list;
+      updateAnnouncementNav();
+      const cur=parseRoute().parts[0]||"dashboard";
+      if(cur==="dashboard"||cur==="announcements")route();
+    }else{
+      updateAnnouncementNav();
+    }
+    if(!silent)toast("Pengumuman diperbarui");
+  }catch(e){
+    if(!silent)toast("Gagal memuat pengumuman: "+e.message);
+  }finally{
+    state.annLoading=false;
+  }
+}
+
 /* ---------- dashboard ---------- */
 function viewDashboard(){
   const ss=sessions();const topics=ss.reduce((n,s)=>n+s.topics.length,0);
@@ -1228,6 +1323,7 @@ function viewDashboard(){
       <a class="btn ghost" href="#/contributors">Kontributor</a>
     </div>
   </section>
+  ${announcementsSectionHTML(3)}
   ${storageOK?"":banner}
   <h2>Learning path</h2>
   <div class="path-grid">${state.data.paths.map(p=>pathCard(p)).join("")}</div>
@@ -2371,6 +2467,7 @@ function handleAction(el){
   if(a==="user-create"){createAccount();return}
   if(a==="contrib-sort"){state.contribSort=el.dataset.by==="commits"?"commits":"lines";setStore("jmhub.contribSort",state.contribSort);route();return}
   if(a==="contrib-refresh"){state.contributors=null;loadContributors(true);route();return}
+  if(a==="ann-refresh"){loadAnnouncements(false);return}
   if(a==="auth-login"){loginPassword();return}
   if(a==="auth-reset"){resetFromModal();return}
   if(a==="auth-logout"){logoutAuth();closeModal();return}
@@ -2907,7 +3004,7 @@ async function authInit(){
   if(state.auth){state.remote.token=state.auth.access_token;await loadProfile();await registerDevice();if(hubOK())await loadFlags();if(hubOK()&&!lockedSession()&&appAllowed("knowledge_hub"))await sbPull(false)}
   updateAuthUI();updateRoleUI();
 }
-function logoutAuth(){state.auth=null;state.remote.token="";state.remote.rev=null;state.remote.pending=false;state.data=clone(EMBEDDED);state.appChosen=false;state.relock=false;try{localStorage.removeItem("jmhub.auth");localStorage.removeItem(DATA_KEY);sessionStorage.removeItem("jmhub.app");sessionStorage.removeItem("jmhub.locked")}catch(e){}showLockForm("");updateAuthUI();updateRoleUI();try{route()}catch(e){}toast("Sudah keluar")}
+function logoutAuth(){state.auth=null;state.remote.token="";state.remote.rev=null;state.remote.pending=false;state.data=clone(EMBEDDED);state.announcements=[];state.annSig="";state.annLoaded=false;updateAnnouncementNav();state.appChosen=false;state.relock=false;try{localStorage.removeItem("jmhub.auth");localStorage.removeItem(DATA_KEY);sessionStorage.removeItem("jmhub.app");sessionStorage.removeItem("jmhub.locked")}catch(e){}showLockForm("");updateAuthUI();updateRoleUI();try{route()}catch(e){}toast("Sudah keluar")}
 function requireAuth(){if(state.auth)return true;openAuthModal();toast("Login dulu untuk mengedit");return false}
 
 function isLocalHostUrl(url){
@@ -3000,8 +3097,9 @@ function startRemote(){
   const cfg=state.remote.cfg||{};
   if(!cfg.url||!cfg.key||!hubOK()||lockedSession()||!appAllowed("knowledge_hub"))return;
   clearInterval(state.remote.timer);
-  state.remote.timer=setInterval(()=>{if(!state.dirty)sbPull(false)},8000);
+  state.remote.timer=setInterval(()=>{if(!state.dirty)sbPull(false);loadAnnouncements(true)},8000);
   sbPull(false);
+  loadAnnouncements(true);
 }
 
 /* ---------- visitor analytics ---------- */
@@ -3263,6 +3361,7 @@ function lockApp(){
   if(!state.auth){showLockForm("");return}
   state.relock=true;
   state.data=clone(EMBEDDED);
+  state.announcements=[];state.annSig="";state.annLoaded=false;updateAnnouncementNav();
   state.remote.rev=null;
   clearInterval(state.remote.timer);state.remote.timer=null;
   const c=$("#content"),t=$("#toc");if(c)c.innerHTML="";if(t)t.innerHTML="";
